@@ -2,6 +2,7 @@ package com.smartcoffee.modules.auth.api;
 
 import com.smartcoffee.common.api.ApiResponse;
 import com.smartcoffee.common.context.CorrelationContext;
+import com.smartcoffee.common.exception.UnauthorizedException;
 import com.smartcoffee.common.security.CurrentActorProvider;
 import com.smartcoffee.modules.auth.application.AuthenticationService;
 import jakarta.servlet.http.*;
@@ -51,9 +52,14 @@ public class AuthController {
 
     @PostMapping("/refresh")
     ApiResponse<AuthResponse> refresh(@CookieValue(COOKIE) String token, HttpServletResponse res) {
-        var r = service.refresh(token);
-        cookie(res, r);
-        return ApiResponse.ok(r.response(), CorrelationContext.requestId());
+        try {
+            var r = service.refresh(token);
+            cookie(res, r);
+            return ApiResponse.ok(r.response(), CorrelationContext.requestId());
+        } catch (UnauthorizedException exception) {
+            clear(res);
+            throw exception;
+        }
     }
 
     @PostMapping("/logout")

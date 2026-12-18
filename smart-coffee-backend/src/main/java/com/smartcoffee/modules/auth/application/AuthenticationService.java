@@ -17,6 +17,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 @SuppressWarnings("null")
@@ -34,6 +37,8 @@ public class AuthenticationService {
     private final RefreshTokenService refresh;
     private final CustomerProfileService customerProfiles;
     private final CustomerRegistrationService customerRegistrations;
+    private final AuthenticationSecurityMutationService securityMutations;
+    private final TransactionTemplate refreshTransactions;
     /**
      * A real, never-valid Argon2 digest used only to burn comparable CPU time on
      * the unknown-email login path so response timing does not reveal whether an
@@ -44,7 +49,8 @@ public class AuthenticationService {
 
     public AuthenticationService(UserRepository u, UserCredentialRepository c, AuthSessionRepository s,
             PasswordEncoder p, JwtTokenService j, RefreshTokenService r, CustomerProfileService cp,
-            CustomerRegistrationService crm) {
+            CustomerRegistrationService crm, AuthenticationSecurityMutationService securityMutations,
+            PlatformTransactionManager txManager) {
         users = u;
         credentials = c;
         sessions = s;
@@ -53,6 +59,9 @@ public class AuthenticationService {
         refresh = r;
         customerProfiles = cp;
         customerRegistrations = crm;
+        this.securityMutations = securityMutations;
+        refreshTransactions = new TransactionTemplate(txManager);
+        refreshTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.dummyHash = p.encode("invalid-placeholder-for-timing-equalization");
     }
 
@@ -93,7 +102,7 @@ public class AuthenticationService {
             throw new UnauthorizedException("Invalid credentials");
         }
         if (!passwords.matches(q.password(), c.passwordHash())) {
-            c.failure();
+            securityMutations.recordFailedLogin(u.id());
             throw new UnauthorizedException("Invalid credentials");
         }
         // Correct password but unavailable account: same generic response, so we
@@ -105,23 +114,35 @@ public class AuthenticationService {
         return session(u);
     }
 
-    @Transactional
     public Result refresh(String raw) {
+        Optional<Result> result =
+                refreshTransactions.execute(status -> refreshInTransaction(raw));
+        return result.orElseThrow(() -> new UnauthorizedException("Invalid refresh session"));
+    }
+
+    private Optional<Result> refreshInTransaction(String raw) {
         String hash = refresh.hash(raw);
-        AuthSession old = sessions.findByRefreshTokenHash(hash)
-                .orElseThrow(() -> new UnauthorizedException("Invalid refresh session"));
+        AuthSession old = sessions.findByRefreshTokenHashForUpdate(hash).orElse(null);
+        if (old == null) {
+            return Optional.empty();
+        }
         if (!old.active()) {
             // Reuse of a rotated/revoked/expired token: assume the family is
             // compromised, revoke every descendant and refuse to mint a new token
             // (Master Prompt §5.6). The client must authenticate again.
             sessions.revokeFamily(old.familyId());
             log.warn("refresh token reuse detected: revoked token family (requestId={})", CorrelationContext.requestId());
-            throw new UnauthorizedException("Invalid refresh session");
+            return Optional.empty();
+        }
+        User u = users.findById(old.userId()).orElse(null);
+        UserCredential credential = credentials.findByIdForUpdate(old.userId()).orElse(null);
+        if (u == null || u.status() != UserStatus.ACTIVE || credential == null || credential.locked()) {
+            sessions.revokeFamily(old.familyId());
+            return Optional.empty();
         }
         old.revoke();
-        User u = users.findById(old.userId()).orElseThrow(() -> new UnauthorizedException("User unavailable"));
         customerProfiles.ensureProfile(u.id());
-        return session(u, old.familyId());
+        return Optional.of(session(u, old.familyId()));
     }
 
     @Transactional

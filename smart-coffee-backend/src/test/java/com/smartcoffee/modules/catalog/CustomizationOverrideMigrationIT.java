@@ -55,11 +55,10 @@ class CustomizationOverrideMigrationIT extends IntegrationTestBase {
         Flyway flyway = Flyway.configure().dataSource(appDataSource).locations("classpath:db/migration").load();
         assertDoesNotThrow(flyway::validate, "V001..V048 checksums unchanged and V049 valid on the fresh boot");
 
-        // V049 (Round 2 customization overrides) is applied and validated here; the
-        // schema head is now V053 (V051 Slice 5A production orders, V052 SUPER_ADMIN
-        // RBAC hardening, V053 Phase B2 promotion checkout reservation), tracked by
-        // this pin so a further migration fails loudly if added unnoticed.
-        assertEquals("053", appJdbc.queryForObject(
+        // V049 (Round 2 customization overrides) is applied and validated here; V054
+        // (receipt issuance lifecycle) is the current schema head. This pin tracks
+        // the head so a further migration fails loudly if added unnoticed.
+        assertEquals("054", appJdbc.queryForObject(
                 "select max(version) from flyway_schema_history where success and version is not null", String.class));
         assertEquals(1, count("select count(*) from flyway_schema_history where version = '049'"),
                 "V049 applied exactly once");

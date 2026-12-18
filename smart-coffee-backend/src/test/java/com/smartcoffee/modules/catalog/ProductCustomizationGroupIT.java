@@ -529,20 +529,19 @@ class ProductCustomizationGroupIT extends IntegrationTestBase {
     /**
      * The schema-honesty assertion, updated for Round 2. Round 1 added no
      * migration and so the attachment row stayed at its four V003 columns; V049
-     * is the version that lands the per-product override storage the richer
-     * management contract promises, so the head is now V049, the attachment row
-     * carries the override columns, and the product/option allow-list table
-     * exists. The point is unchanged: every writable field the API exposes must
+     * is the version that lands the per-product override storage promised by the
+     * richer management contract. It remains applied at the V054 schema head, where
+     * the attachment row carries its override columns and the product/option
+     * allow-list table exists. Every writable field the API exposes must
      * be backed by a real column, never fabricated.
      */
     @Test
-    void v049OverrideColumnsPersistWithTheSchemaHeadAdvancedToV050() {
+    void v049OverrideColumnsPersistWithSchemaHeadAtV054() {
         String head = jdbc.queryForObject(
                 "select max(version) from flyway_schema_history where success and version is not null", String.class);
-        // V049 remains applied (its columns are asserted below); the schema head is now
-        // V053 (SUPER_ADMIN RBAC hardening was V052; V053 is Phase B2 promotion
-        // checkout reservation).
-        assertEquals("053", head, "V053 is the migration head after Phase B2");
+        // V049 remains applied; V054 is the current head after V053 added promotion
+        // checkout reservations.
+        assertEquals("054", head, "V054 is the current migration head");
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '049' and success", Integer.class).intValue(),
                 "V049 applied exactly once");

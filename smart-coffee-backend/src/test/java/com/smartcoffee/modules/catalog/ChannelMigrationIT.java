@@ -50,13 +50,13 @@ class ChannelMigrationIT extends IntegrationTestBase {
         Flyway flyway = Flyway.configure().dataSource(appDataSource).locations("classpath:db/migration").load();
         assertDoesNotThrow(flyway::validate, "V001..V048 checksums unchanged and the head valid on the fresh boot");
 
-        // V048 (channels) is validated here; the current head is V050 (Slice 4B.1
-        // variant identity snapshots). This pin tracks the head so it fails loudly if
-        // a further migration is added unnoticed. V050 objects are asserted by
+        // V048 (channels) is validated here; the current head is V054 (receipt
+        // issuance lifecycle). This pin tracks the head so a further migration fails
+        // loudly if added unnoticed. V050 objects are asserted by
         // CartVariantPricingIT.v050AddsNullableVariantSnapshotColumns.
-        // V051 (Slice 5A production orders); V052 (SUPER_ADMIN RBAC hardening);
-        // V053 (Phase B2 promotion checkout reservation) is the current head.
-        assertEquals("053", appJdbc.queryForObject(
+        // V051 adds production orders, V052 hardens SUPER_ADMIN RBAC, and V053 adds
+        // promotion checkout reservations.
+        assertEquals("054", appJdbc.queryForObject(
                 "select max(version) from flyway_schema_history where success and version is not null", String.class));
         assertEquals(1, appJdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '048'", Integer.class),

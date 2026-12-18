@@ -20,7 +20,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * Phase B2 migration gate: V053 must apply cleanly to a database that already
  * holds V052-era Promotion data, must not rewrite it, and must add the new
- * columns plus the one-promotion-per-order uniqueness.
+ * columns plus the one-promotion-per-order uniqueness. Later migrations may
+ * advance the final schema head without changing these V053 assertions.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class PromotionMigrationV053IT {
@@ -29,7 +30,7 @@ class PromotionMigrationV053IT {
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
 
     @Test
-    void populatedV052UpgradesToV053WithoutRewritingData() throws Exception {
+    void populatedV052UpgradesThroughV053WithoutRewritingData() throws Exception {
         Flyway v52 = configured().target(MigrationVersion.fromVersion("52")).load();
         v52.migrate();
         assertEquals("052", v52.info().current().getVersion().getVersion());
@@ -61,9 +62,12 @@ class PromotionMigrationV053IT {
         Flyway latest = configured().load();
         latest.migrate();
         latest.validate();
-        assertEquals("053", latest.info().current().getVersion().getVersion());
+        assertEquals("054", latest.info().current().getVersion().getVersion());
 
         try (Connection db = connect()) {
+            assertEquals(1, integer(db,
+                    "select count(*) from flyway_schema_history where version='053' and success").intValue(),
+                    "V053 promotion migration applied exactly once");
             assertEquals("RESERVED", text(db,
                     "select status from promotion.promotion_redemptions where redemption_id=?", redemption));
             assertNull(text(db,
